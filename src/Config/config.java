@@ -5,124 +5,118 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.List;
 
 public class config {
     
-    private static final String DB_NAME = "vrs_database.db";
+    private static final String DATABASE_URL = "jdbc:sqlite:vrs_app.db";
 
-    /**
-     * Establishes a connection to the SQLite database file.
-     */
     public static Connection connectDB() {
         Connection con = null;
         try {
-            // Load the SQLite JDBC driver
             Class.forName("org.sqlite.JDBC"); 
-            // The DB file will be created in the root of the project if it doesn't exist
-            con = DriverManager.getConnection("jdbc:sqlite:" + DB_NAME); 
-            System.out.println("Connection Successful to: " + DB_NAME);
-        } catch (ClassNotFoundException e) {
-            System.err.println("FATAL ERROR: SQLite JDBC driver not found. Please add the library to your project dependencies.");
-            return null;
-        } catch (SQLException e) {
-            System.err.println("Database Connection Failed. Error: " + e.getMessage());
-            return null;
+            con = DriverManager.getConnection(DATABASE_URL); 
+            System.out.println("Connection Successful");
+        } catch (Exception e) {
+            System.err.println("Connection Failed: " + e.getMessage());
         }
         return con;
     }
-
-    /**
-     * Executes INSERT, UPDATE, and DELETE queries.
-     */
-    public void executeUpdate(String sql, Object... params) {
-        try (Connection conn = connectDB();
+    
+    public void addRecord(String sql, Object... values) {
+        try (Connection conn = this.connectDB(); 
              PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            if (conn == null) return; // Exit if connection failed
 
-            for (int i = 0; i < params.length; i++) {
-                pstmt.setObject(i + 1, params[i]);
+            for (int i = 0; i < values.length; i++) {
+                if (values[i] instanceof Integer) {
+                    pstmt.setInt(i + 1, (Integer) values[i]); 
+                } else if (values[i] instanceof Double) {
+                    pstmt.setDouble(i + 1, (Double) values[i]);
+                } else {
+                    pstmt.setString(i + 1, values[i].toString()); 
+                }
             }
 
-            int rowsAffected = pstmt.executeUpdate();
-            if (rowsAffected > 0) {
-                System.out.println("Operation Successful: " + rowsAffected + " record(s) added/updated/deleted.");
-            } else {
-                System.out.println("Operation Failed: No records were affected.");
-            }
+            pstmt.executeUpdate();
+            System.out.println("Record added successfully!");
         } catch (SQLException e) {
-            // This is where "no such table" errors occur if db.sql wasn't run.
-            System.err.println("SQL Operation Error: The database structure may be incorrect or missing tables (e.g., tbl_registration). Ensure you have run db.sql! Details: " + e.getMessage());
+            System.err.println("Error adding record: " + e.getMessage());
         }
     }
     
-    /**
-     * Prints records in a formatted table view.
-     */
-    public void viewRecords(String qry, String[] hdrs, String[] clms) {
-        try (Connection conn = connectDB();
-             PreparedStatement pstmt = conn.prepareStatement(qry);
+    public void viewRecords(String sqlQuery, String[] columnHeaders, String[] columnNames) {
+        if (columnHeaders.length != columnNames.length) {
+            System.err.println("Error: Mismatch between column headers and column names.");
+            return;
+        }
+
+        try (Connection conn = this.connectDB();
+             PreparedStatement pstmt = conn.prepareStatement(sqlQuery);
              ResultSet rs = pstmt.executeQuery()) {
-            
-            if (conn == null) return; // Exit if connection failed
 
-            List<String[]> results = new ArrayList<>();
-            int numCols = hdrs.length;
-            int[] colWidths = new int[numCols];
-            
-            // 1. Determine minimum column widths based on headers
-            for (int i = 0; i < numCols; i++) {
-                colWidths[i] = hdrs[i].length();
+            final int COL_WIDTH = 20;
+            int totalWidth = COL_WIDTH * columnHeaders.length + columnHeaders.length + 1;
+            String sepLine = "-".repeat(totalWidth);
+            String format = "| %-" + (COL_WIDTH - 1) + "s";
+
+            System.out.println(sepLine);
+            StringBuilder headerRow = new StringBuilder("| ");
+            for (String header : columnHeaders) {
+                headerRow.append(String.format(format, header)).append(" |");
             }
+            System.out.println(headerRow.toString());
+            System.out.println(sepLine);
 
-            // 2. Extract results and adjust column widths based on data
             while (rs.next()) {
-                String[] row = new String[numCols];
-                for (int i = 0; i < numCols; i++) {
-                    String value = rs.getString(clms[i]);
-                    row[i] = value == null ? "" : value;
-                    if (row[i].length() > colWidths[i]) {
-                        colWidths[i] = row[i].length();
-                    }
+                StringBuilder row = new StringBuilder("| ");
+                for (String colName : columnNames) {
+                    String value = rs.getString(colName);
+                    row.append(String.format(format, value != null ? value : ""));
+                    row.append(" |");
                 }
-                results.add(row);
+                System.out.println(row.toString());
             }
-            
-            if (results.isEmpty()) {
-                System.out.println("--- No Records Found ---");
-                return;
-            }
-
-            // 3. Print Header and Separator
-            StringBuilder separator = new StringBuilder("+");
-            StringBuilder headerLine = new StringBuilder("|");
-            for (int i = 0; i < numCols; i++) {
-                colWidths[i] = Math.max(colWidths[i], hdrs[i].length());
-                // Create separator line segments based on maximum width
-                separator.append("-").append(new String(new char[colWidths[i] + 2]).replace('\0', '-')).append("+");
-                
-                String format = " %-" + (colWidths[i]) + "s |";
-                headerLine.append(String.format(format, hdrs[i]));
-            }
-            System.out.println(separator);
-            System.out.println(headerLine);
-            System.out.println(separator);
-
-            // 4. Print Data Rows
-            for (String[] row : results) {
-                StringBuilder dataLine = new StringBuilder("|");
-                for (int i = 0; i < numCols; i++) {
-                    String format = " %-" + (colWidths[i]) + "s |";
-                    dataLine.append(String.format(format, row[i]));
-                }
-                System.out.println(dataLine);
-            }
-            System.out.println(separator);
+            System.out.println(sepLine);
 
         } catch (SQLException e) {
-            System.err.println("SQL View Records Error: The database structure may be incorrect or missing tables (e.g., tbl_registration). Ensure you have run db.sql! Details: " + e.getMessage());
+            System.err.println("Error retrieving records: " + e.getMessage());
+        }
+    }
+    
+    public void updateRecord(String sql, Object... values) {
+        try (Connection conn = this.connectDB(); 
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            for (int i = 0; i < values.length; i++) {
+                if (values[i] instanceof Integer) {
+                    pstmt.setInt(i + 1, (Integer) values[i]); 
+                } else {
+                    pstmt.setString(i + 1, values[i].toString());
+                }
+            }
+
+            pstmt.executeUpdate();
+            System.out.println("Record updated successfully!");
+        } catch (SQLException e) {
+            System.err.println("Error updating record: " + e.getMessage());
+        }
+    }
+    
+    public void deleteRecord(String sql, Object... values) {
+        try (Connection conn = this.connectDB();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            for (int i = 0; i < values.length; i++) {
+                if (values[i] instanceof Integer) {
+                    pstmt.setInt(i + 1, (Integer) values[i]); 
+                } else {
+                    pstmt.setString(i + 1, values[i].toString()); 
+                }
+            }
+
+            pstmt.executeUpdate();
+            System.out.println("Record deleted successfully!");
+        } catch (SQLException e) {
+            System.err.println("Error deleting record: " + e.getMessage());
         }
     }
 }
